@@ -1,0 +1,53 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý tồn kho WinMart Hà Nội (mô phỏng)</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font:15px/1.5 'Be Vietnam Pro',sans-serif;background:#f6f7f8;color:#1d2329}
+header{background:#b5121b;color:#fff;padding:14px 4vw}h1{font-size:20px;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:4px;padding:8px 4vw;background:#fff;border-bottom:1px solid #dde}
+main{padding:16px 4vw}button,select,input{font:inherit;padding:6px 10px;border:1px solid #bcc3ca;border-radius:6px;background:#fff;color:inherit}
+button{cursor:pointer}button.on,.go{background:#b5121b;color:#fff;border-color:#b5121b}button:disabled{opacity:.5}
+.wrap{overflow-x:auto;background:#fff;margin:12px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e6e9ec;white-space:nowrap}
+tr.low{background:#ffe0e0}tr.near{background:#fff3bd}tr.dead{color:#8a8f94;text-decoration:line-through}input[type=number]{width:90px}
+#msg{position:sticky;top:0;padding:10px 4vw;font-weight:600}#msg:empty{display:none}.ok{background:#d9f2df}.err{background:#ffd5d5}
+</style>
+<header><h1>Quản lý tồn kho WinMart Hà Nội</h1>Đồ án mô phỏng, không phải hệ thống của WinMart</header>
+<nav id="nav"></nav><div id="msg" role="status"></div><main id="main">Đang tải dữ liệu…</main>
+<script>
+const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const TABS=['Tồn kho','Bán hàng','Yêu cầu bổ sung','Kho và nhận hàng','Lịch sử và báo cáo'];
+let D,tab=0,loc,batch,busy=false;
+const table=(head,rows)=>`<div class="wrap"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.join('')||`<tr><td colspan="${head.length}">Chưa có dữ liệu</td></tr>`}</table></div>`;
+const tr=(cells,cls='')=>`<tr class="${cls}">${cells.map(c=>`<td>${c}</td>`).join('')}</tr>`;
+const btn=(label,data,cls='go')=>`<button class="${cls}" data-a='${JSON.stringify(data)}'>${label}</button>`;
+const picker=list=>`<label>Địa điểm <select id="loc">${list.map(l=>`<option value="${l.location_id}" ${l.location_id==loc?'selected':''}>${esc(l.name)}</option>`).join('')}</select></label>`;
+const VIEWS=[
+()=>picker(D.locations)+' <span>Đỏ: chạm ngưỡng. Vàng: hết hạn trong 7 ngày. Gạch ngang: đã hết hạn.</span>'+table(['SKU','Sản phẩm','Lô','Hạn dùng','Tồn lô','Tổng còn bán','Ngưỡng'],
+ D.stock.filter(s=>s.location_id==loc).map(s=>tr([s.sku,esc(s.name),s.batch_no,s.expiry_date,s.quantity,s.usable??0,s.reorder_point??''],s.days<0?'dead':(s.usable??0)<=s.reorder_point?'low':s.days<=7?'near':''))),
+()=>{const stores=D.locations.filter(l=>l.type=='STORE');if(!stores.some(l=>l.location_id==loc))loc=stores[0]?.location_id;
+ const list=D.stock.filter(s=>s.location_id==loc&&s.quantity>0);
+ return picker(stores)+` <p><label>Sản phẩm và lô (xếp theo FEFO) <select id="batch">${list.map(s=>`<option value="${s.batch_id}" ${s.batch_id==batch?'selected':''}>${s.sku} ${esc(s.name)} | ${s.batch_no} | còn ${s.quantity}${s.days<0?' | HẾT HẠN':''}</option>`).join('')}</select></label></p><label>Số lượng <input id="qty" type="number" min="1" value="1"></label> <button class="go" id="sell">Bán</button>`},
+()=>table(['#','Cửa hàng','Sản phẩm','Đề xuất','Duyệt','Trạng thái','Thao tác'],D.requests.map(r=>tr([r.request_id,esc(r.store),esc(r.sku+' '+r.name),r.suggested_qty,r.approved_qty??'',r.status,
+ r.status=='DRAFT'?`<input type="number" min="1" id="q${r.request_id}" value="${Math.ceil(r.suggested_qty)}" aria-label="Số duyệt"> ${btn('Duyệt',{action:'decide',id:r.request_id,approve:true})} ${btn('Từ chối',{action:'decide',id:r.request_id},'')}`:'']))),
+()=>table(['Yêu cầu','Cửa hàng','Sản phẩm','Cần','Đã soạn','Phiếu','Thao tác'],D.requests.filter(r=>r.status=='APPROVED'||r.status=='SHIPPED').map(r=>tr([r.request_id,esc(r.store),esc(r.sku+' '+r.name),r.approved_qty,r.picked??'',r.transfer_status??'Chờ soạn',
+ !r.transfer_id?btn('Soạn hàng (FEFO)',{action:'pick',id:r.request_id}):r.transfer_status=='PICKING'?btn('Xuất kho',{action:'ship',id:r.transfer_id}):`<input type="number" min="0" id="q${r.transfer_id}" value="${r.picked}" aria-label="Số thực nhận"> ${btn('Nhận hàng',{action:'receive',id:r.transfer_id})}`]))),
+()=>'<h2>Biến động kho (100 dòng mới nhất)</h2>'+table(['Thời gian','Nơi','SKU','Lô','Thay đổi','Loại'],D.history.map(h=>tr([h.time,h.code,h.sku,h.batch_no,h.qty_change,h.txn_type])))
+ +'<h2>Đơn mua (PO)</h2>'+table(['PO','SKU','Sản phẩm','Số lượng','Nhà cung cấp','Trạng thái'],D.orders.map(o=>tr([o.po_id,o.sku,esc(o.name),o.qty,esc(o.supplier),o.status])))
+ +'<h2>Hàng còn hạn trong 7 ngày</h2>'+table(['Nơi','SKU','Lô','Còn (ngày)','Tồn'],D.stock.filter(s=>s.days>=0&&s.days<=7&&s.quantity>0).map(s=>tr([esc(D.locations.find(l=>l.location_id==s.location_id)?.code),s.sku,s.batch_no,s.days,s.quantity])))
+ +'<h2>Bán chạy</h2>'+table(['SKU','Sản phẩm','Đã bán'],D.top.map(t=>tr([t.sku,esc(t.name),t.sold])))
+];
+function render(){$('#nav').innerHTML=TABS.map((t,i)=>`<button class="${i==tab?'on':''}" data-t="${i}">${t}</button>`).join('')+'<button id="reset">Nạp lại dữ liệu</button>';if(D)$('#main').innerHTML=VIEWS[tab]()}
+const say=(t,ok)=>{$('#msg').textContent=t;$('#msg').className=ok?'ok':'err'};
+async function call(body){const r=await fetch('/api',body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({error:'Không gọi được API ('+r.status+')'}));if(!r.ok||j.error)throw Error(j.error||'Lỗi '+r.status);return j}
+async function load(){try{D=await call();loc??=D.locations.find(l=>l.code=='ST01')?.location_id;render()}catch(e){say(e.message);if(!D){render();$('#main').textContent='Chưa tải được dữ liệu.'}}}
+async function act(body){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ try{say((await call(body)).message,true)}catch(e){say(e.message)}await load();busy=false;render()}
+document.onclick=e=>{const b=e.target.closest('button');if(!b||busy)return;
+ if(b.dataset.t){tab=+b.dataset.t;$('#msg').textContent='';render()}
+ else if(b.id=='reset'){const key=prompt('Nhập mã reset. Toàn bộ giao dịch sẽ bị xóa.');if(key)act({action:'reset',key})}
+ else if(b.id=='sell'){batch=+$('#batch').value;act({action:'sell',location_id:loc,batch_id:batch,qty:$('#qty').value})}
+ else if(b.dataset.a){const d=JSON.parse(b.dataset.a);d.qty=$('#q'+d.id)?.value;act(d)}};
+document.onchange=e=>{if(e.target.id=='loc'){loc=+e.target.value;render()}};
+render();load();
+</script></html>

@@ -1,0 +1,1 @@
+{"name":"winmart-inventory","private":true,"engines":{"node":"22.x"},"dependencies":{"pg":"8.13.1"}}
